@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAPY CATCH — one prompt, one game</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #1d1030; display: grid; place-items: center;
+         min-height: 100vh; font-family: system-ui, sans-serif; color: #ffe9c9; }
+  main { text-align: center; padding: 16px; }
+  h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: 2px; color: #ffb340; }
+  p { margin: 0 0 12px; color: #cdbcf0; }
+  canvas { background: #2a1650; border: 3px solid #ffb340; border-radius: 12px;
+           max-width: 92vw; height: auto; }
+  .keys { margin-top: 10px; font-size: 14px; color: #9d8bc7; }
+</style>
+</head>
+<body>
+<main>
+  <h1>CAPY CATCH</h1>
+  <p>Catch the oranges. Dodge the anvils. Five catches in a row = FEVER.</p>
+  <canvas id="stage" width="960" height="540"></canvas>
+  <div class="keys">Move: arrow keys or mouse &nbsp;·&nbsp; Restart: R after a crash</div>
+</main>
+<script>
+"use strict";
+// CAPY CATCH: one capybara, one basket, a sky full of falling fruit.
+// Built from a single prompt by an AI coding agent while its human watched.
+const stage = document.getElementById("stage");
+const pen = stage.getContext("2d");
+const W = stage.width, H = stage.height, GROUND = H - 64;
+
+const capy = { x: W / 2, speed: 460, lives: 3 };
+const drops = [];
+const state = { score: 0, combo: 0, fever: 0, over: false, t: 0, spawn: 0 };
+
+function spawnDrop(now) {
+  // Anvils get likelier as the run goes on; golden oranges stay rare.
+  const anvilChance = Math.min(0.16 + now * 0.004, 0.30);
+  const roll = Math.random();
+  const kind = roll < anvilChance ? "anvil" : (roll > 0.93 ? "gold" : "orange");
+  drops.push({ x: 30 + Math.random() * (W - 60), y: -30,
+               vy: 170 + Math.random() * 90 + now * 6, kind });
+}
+
+function step(dt) {
+  state.t += dt;
+  state.spawn -= dt;
+  if (state.spawn <= 0 && !state.over) { spawnDrop(state.t); state.spawn = 0.55; }
+  if (keys.left)  capy.x -= capy.speed * dt;
+  if (keys.right) capy.x += capy.speed * dt;
+  if (mouseX !== null) capy.x += (mouseX - capy.x) * Math.min(1, dt * 10);
+  capy.x = Math.max(46, Math.min(W - 46, capy.x));
+  state.fever = Math.max(0, state.fever - dt);
+
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i];
+    d.y += d.vy * dt;
+    const inBasket = Math.abs(d.x - capy.x) < 52 && d.y > GROUND - 58 && d.y < GROUND - 6;
+    if (inBasket) {
+      drops.splice(i, 1);
+      if (d.kind === "anvil") {
+        capy.lives -= 1; state.combo = 0;
+        if (capy.lives <= 0) state.over = true;
+      } else {
+        state.combo += 1;
+        if (state.combo >= 5) state.fever = 4;
+        const base = d.kind === "gold" ? 50 : 10;
+        state.score += state.fever > 0 ? base * 2 : base;
+      }
+    } else if (d.y > GROUND + 8) {
+      drops.splice(i, 1);
+      if (d.kind !== "anvil") state.combo = 0;
+    }
+  }
+}
+
+function drawCapy() {
+  const x = capy.x, y = GROUND;
+  pen.fillStyle = "#a9743f";                       // body
+  pen.beginPath(); pen.ellipse(x, y - 26, 46, 30, 0, 0, Math.PI * 2); pen.fill();
+  pen.fillStyle = "#c08b52";                       // head
+  pen.beginPath(); pen.ellipse(x + 34, y - 44, 24, 19, 0, 0, Math.PI * 2); pen.fill();
+  pen.fillStyle = "#241407";                       // eye + nose
+  pen.beginPath(); pen.arc(x + 42, y - 50, 3.4, 0, Math.PI * 2); pen.fill();
+  pen.fillRect(x + 54, y - 42, 5, 4);
+  pen.fillStyle = "#ffd23e";                       // tiny rain hat
+  pen.beginPath(); pen.ellipse(x + 30, y - 62, 22, 6, 0, 0, Math.PI * 2); pen.fill();
+  pen.fillRect(x + 18, y - 74, 24, 12);
+  pen.strokeStyle = "#8a5a2b"; pen.lineWidth = 5;  // basket
+  pen.beginPath(); pen.moveTo(x - 30, y - 58); pen.lineTo(x - 22, y - 34);
+  pen.lineTo(x + 22, y - 34); pen.lineTo(x + 30, y - 58); pen.stroke();
+}
+
+function draw() {
+  const sky = pen.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, "#3b1d6e"); sky.addColorStop(0.7, "#8a3b78");
+  sky.addColorStop(1, "#e2703a");
+  pen.fillStyle = sky; pen.fillRect(0, 0, W, H);
+  pen.fillStyle = "#ffd23e";                       // low sun
+  pen.beginPath(); pen.arc(W - 130, 96, 40, 0, Math.PI * 2); pen.fill();
+  pen.fillStyle = "#173f35"; pen.fillRect(0, GROUND, W, H - GROUND);
+  pen.fillStyle = "#1f5747"; pen.fillRect(0, GROUND, W, 8);
+
+  for (const d of drops) {
+    if (d.kind === "anvil") {
+      pen.fillStyle = "#3c4152";
+      pen.fillRect(d.x - 16, d.y - 8, 32, 16); pen.fillRect(d.x - 7, d.y - 17, 14, 9);
+    } else {
+      pen.fillStyle = d.kind === "gold" ? "#ffd23e" : "#ff8c1a";
+      pen.beginPath(); pen.arc(d.x, d.y, 15, 0, Math.PI * 2); pen.fill();
+      pen.strokeStyle = "#2e7d32"; pen.lineWidth = 3;
+      pen.beginPath(); pen.moveTo(d.x, d.y - 14); pen.quadraticCurveTo(d.x + 4, d.y - 22, d.x + 10, d.y - 20); pen.stroke();
+    }
+  }
+  drawCapy();
+
+  pen.fillStyle = "#ffffff"; pen.font = "bold 24px system-ui";
+  pen.fillText("SCORE " + state.score, 18, 36);
+  pen.fillText("COMBO x" + state.combo, 18, 68);
+  pen.fillText("♥ ".repeat(Math.max(0, capy.lives)), W - 130, 36);
+  if (state.fever > 0) {
+    pen.fillStyle = "#ffd23e"; pen.font = "bold 30px system-ui";
+    pen.fillText("FEVER x2!", W / 2 - 70, 44);
+  }
+  if (state.over) {
+    pen.fillStyle = "rgba(10,4,24,0.78)"; pen.fillRect(0, 0, W, H);
+    pen.fillStyle = "#ffb340"; pen.font = "bold 44px system-ui";
+    pen.fillText("BONKED OUT", W / 2 - 140, H / 2 - 10);
+    pen.fillStyle = "#ffffff"; pen.font = "22px system-ui";
+    pen.fillText("Final score " + state.score + " — press R to play again", W / 2 - 205, H / 2 + 30);
+  }
+}
+
+const keys = { left: false, right: false };
+let mouseX = null;
+addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft") keys.left = true;
+  if (e.key === "ArrowRight") keys.right = true;
+  if ((e.key === "r" || e.key === "R") && state.over) location.reload();
+});
+addEventListener("keyup", (e) => {
+  if (e.key === "ArrowLeft") keys.left = false;
+  if (e.key === "ArrowRight") keys.right = false;
+});
+stage.addEventListener("mousemove", (e) => {
+  mouseX = e.offsetX * (W / stage.clientWidth);
+});
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.033, (now - last) / 1000);
+  last = now;
+  if (!state.over) step(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
